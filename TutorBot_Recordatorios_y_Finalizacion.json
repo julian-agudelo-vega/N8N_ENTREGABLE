@@ -1,0 +1,147 @@
+{
+  "name": "TutorBot - Recordatorios y Finalización",
+  "nodes": [
+    {
+      "id": "schedule1",
+      "name": "Trigger Diario 7AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": { "interval": [{ "triggerAtHour": 7 }] },
+        "timezone": "America/Bogota"
+      }
+    },
+    {
+      "id": "leer1",
+      "name": "Leer Tutorias",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [220, 0],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "id", "value": "1QQFR1iBqTO1gjFfr9ccT6IYzYWqP_3Ap3UIiqcu31p4" },
+        "sheetName": { "__rl": true, "mode": "id", "value": "1128921911" },
+        "options": {}
+      },
+      "credentials": { "googleSheetsOAuth2Api": { "id": "Evwn4KO5wKMoier5", "name": "Google Sheets account" } }
+    },
+    {
+      "id": "code1",
+      "name": "Generar Tareas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const tutorias = $input.all().map(i => i.json).filter(r => r.id_tutoria);\nconst hoyBogota = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });\nconst activos = ['Asignada', 'Confirmada'];\nconst out = [];\nfor (const r of tutorias) {\n  if (r.fecha === hoyBogota && activos.includes(r.estado)) {\n    if (r.chat_id_estudiante) {\n      out.push({ json: { tipo: 'recordatorio', chat_id: String(r.chat_id_estudiante),\n        mensaje: `⏰ Recordatorio: hoy tienes tutoría de ${r.materia} a las ${r.hora}. 🆔 ${r.id_tutoria}` } });\n    }\n    if (r.chat_id_tutor) {\n      out.push({ json: { tipo: 'recordatorio', chat_id: String(r.chat_id_tutor),\n        mensaje: `⏰ Recordatorio: hoy tienes una tutoría de ${r.materia} a las ${r.hora}. 🆔 ${r.id_tutoria}` } });\n    }\n  }\n  if (r.fecha < hoyBogota && activos.includes(r.estado)) {\n    out.push({ json: { tipo: 'finalizar', id_tutoria: r.id_tutoria, id_dispo: r.id_dispo || '' } });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "switch1",
+      "name": "Switch Tipo Tarea",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [660, 0],
+      "parameters": {
+        "rules": {
+          "values": [
+            { "outputKey": "recordatorio", "conditions": { "options": { "version": 2, "leftValue": "", "caseSensitive": true, "typeValidation": "strict" }, "combinator": "and", "conditions": [{ "leftValue": "={{$json.tipo}}", "rightValue": "recordatorio", "operator": { "type": "string", "operation": "equals" } }] } },
+            { "outputKey": "finalizar", "conditions": { "options": { "version": 2, "leftValue": "", "caseSensitive": true, "typeValidation": "strict" }, "combinator": "and", "conditions": [{ "leftValue": "={{$json.tipo}}", "rightValue": "finalizar", "operator": { "type": "string", "operation": "equals" } }] } }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "tg1",
+      "name": "Enviar Recordatorio",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [880, -80],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{$json.chat_id}}",
+        "text": "={{$json.mensaje}}",
+        "additionalFields": { "parse_mode": "none" }
+      },
+      "credentials": { "telegramApi": { "id": "LXyRVSRTBbVrn1yn", "name": "Telegram account 3" } },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "sheets1",
+      "name": "Marcar Finalizada",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [880, 100],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": { "__rl": true, "mode": "id", "value": "1QQFR1iBqTO1gjFfr9ccT6IYzYWqP_3Ap3UIiqcu31p4" },
+        "sheetName": { "__rl": true, "mode": "id", "value": "1128921911" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": { "id_tutoria": "={{$json.id_tutoria}}", "estado": "Finalizada" },
+          "matchingColumns": ["id_tutoria"],
+          "schema": [
+            { "id": "id_tutoria", "displayName": "id_tutoria", "type": "string", "removed": false },
+            { "id": "estado", "displayName": "estado", "type": "string", "removed": false }
+          ]
+        },
+        "options": { "valueInputMode": "USER_ENTERED" }
+      },
+      "credentials": { "googleSheetsOAuth2Api": { "id": "Evwn4KO5wKMoier5", "name": "Google Sheets account" } },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 8000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "sheets2",
+      "name": "Liberar Disponibilidad Finalizada",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1100, 100],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": { "__rl": true, "mode": "id", "value": "1QQFR1iBqTO1gjFfr9ccT6IYzYWqP_3Ap3UIiqcu31p4" },
+        "sheetName": { "__rl": true, "mode": "id", "value": "1213361019" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": { "id_dispo": "={{$('Generar Tareas').item.json.id_dispo}}", "estado": "Libre" },
+          "matchingColumns": ["id_dispo"],
+          "schema": [
+            { "id": "id_dispo", "displayName": "id_dispo", "type": "string", "removed": false },
+            { "id": "estado", "displayName": "estado", "type": "string", "removed": false }
+          ]
+        },
+        "options": { "valueInputMode": "USER_ENTERED" }
+      },
+      "credentials": { "googleSheetsOAuth2Api": { "id": "Evwn4KO5wKMoier5", "name": "Google Sheets account" } },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 8000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Trigger Diario 7AM": { "main": [[{ "node": "Leer Tutorias", "type": "main", "index": 0 }]] },
+    "Leer Tutorias": { "main": [[{ "node": "Generar Tareas", "type": "main", "index": 0 }]] },
+    "Generar Tareas": { "main": [[{ "node": "Switch Tipo Tarea", "type": "main", "index": 0 }]] },
+    "Switch Tipo Tarea": { "main": [[{ "node": "Enviar Recordatorio", "type": "main", "index": 0 }], [{ "node": "Marcar Finalizada", "type": "main", "index": 0 }]] },
+    "Marcar Finalizada": { "main": [[{ "node": "Liberar Disponibilidad Finalizada", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "saveExecutionProgress": true,
+    "timezone": "America/Bogota"
+  },
+  "pinData": {}
+}
